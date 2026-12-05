@@ -1,0 +1,22 @@
+services:
+  db:
+    build:
+      context: .              # Путь задаётся относительно этого compose-файла
+      dockerfile: Dockerfile  # Имя файла, который мы только что создали
+    container_name: pawnwhop-db
+    environment:
+      POSTGRES_DB: pawnwhop
+      POSTGRES_USER: pawnwhop_user
+      POSTGRES_PASSWORD: ${PAWNHOP_POSTGRES_SUPERUSER_PASSWORD:?Set PAWNHOP_POSTGRES_SUPERUSER_PASSWORD before starting PostgreSQL}
+    ports:
+      - "5433:5432"
+    volumes:
+      - pawnwhop_data:/var/lib/postgresql/data
+    deploy:
+      resources:
+        limits:
+          memory: 4g
+          cpus: "2"
+
+volumes:
+  pawnwhop_data:
