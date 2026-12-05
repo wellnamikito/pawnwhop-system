@@ -1,63 +1,123 @@
 # Pawnhop
 
-Pawnhop is a client-server registry for pawnshops, clients, loans and pledged
-items. The project uses PostgreSQL, Spring Boot and a React TypeScript client.
-The frontend uses the existing REST API with Bearer JWT authentication; it does
-not contain a runtime mock-data mode.
+Pawnhop — клиент-серверная информационная система для городского реестра
+ломбардов. Приложение ведёт сведения о ломбардах, владельцах, клиентах,
+ссудах и предметах залога; формирует отчёты и разграничивает доступ на уровне
+интерфейса, REST API и PostgreSQL.
 
-## Requirements
+## Возможности
 
-- JDK 21 (the project was also compiled with a compatible newer JDK)
-- Node.js 20 LTS or newer and npm 10+
-- PostgreSQL 16+; Docker Desktop and Docker Compose are optional
-- Maven Wrapper is included, so a separate Maven installation is not required
+- ведение реестров ломбардов, владельцев, клиентов, сотрудников и справочников;
+- оформление и сопровождение ссуд с несколькими предметами залога;
+- ролевые отчёты, диаграммы и экспорт результатов в XLSX;
+- редактирование данных клиента через контролируемое представление PostgreSQL;
+- разграничение доступа ролями PostgreSQL и политиками Row-Level Security;
+- назначение рабочих областей пользователям через интерфейс регистратора;
+- лабораторные копии данных для демонстрации RANGE- и LIST-партиционирования;
+- уведомления в интерфейсе и нативные уведомления браузера — после явного
+  разрешения пользователя.
 
-Local addresses:
+## Роли
 
-- frontend: `http://localhost:5173`
-- backend: `http://localhost:8080`
-- PostgreSQL in the supplied Compose configuration: `localhost:5433`
+| Роль | Назначение |
+| --- | --- |
+| **Оценщик-кассир** | Ведёт клиентов, ссуды и предметы залога в назначенных ломбардах; использует оперативные отчёты. |
+| **Управляющий ломбардом** | Имеет права оценщика-кассира и дополнительно управляет сотрудниками и должностями своего ломбарда. |
+| **Владелец** | Просматривает сведения и аналитику только по назначенному портфелю ломбардов. Данные не изменяет. |
+| **Аналитик городского реестра** | Работает с городской аналитикой в режиме чтения, не изменяет оперативные данные. |
+| **Регистратор городского реестра** | Ведёт ломбарды и владельцев, а также назначает рабочие области кассиров, управляющих и владельцев. |
 
-## PostgreSQL
+Проверка прав не ограничивается скрытием кнопок в браузере. PostgreSQL-аккаунт
+пользователя получает только допустимые `GRANT` и RLS-выборку; фронтенд
+повторяет эти ограничения только для удобства работы.
 
-Start an empty PostgreSQL 16 instance. With Docker:
+## Технологии
 
-```bash
-export PAWNHOP_POSTGRES_SUPERUSER_PASSWORD='choose-a-strong-password'
-cd database
-docker compose up -d
-cd ..
+- **База данных:** PostgreSQL 16+, SQL, PL/pgSQL, представления, функции,
+  триггеры, индексы, RLS и лабораторное партиционирование;
+- **Backend:** Java 21, Spring Boot, Spring Security, Spring Data JPA,
+  PostgreSQL JDBC, JWT, Maven Wrapper;
+- **Frontend:** React 18, TypeScript, Vite, Axios, Recharts, SheetJS;
+- **Инфраструктура:** Docker Compose, GitHub Actions.
+
+## Структура репозитория
+
+```text
+backend/                   Spring Boot REST API
+frontend/                  React-клиент
+database/                  схема, миграции, роли, отчёты и SQL-объекты
+docs/                      описание ролей, интеграции и партиционирования
+.github/workflows/ci.yml   проверка сборки в GitHub Actions
 ```
 
-The Compose database owner is `pawnwhop_user`. Apply the SQL to a new database
-in this order. `partitioning.sql` creates independent laboratory copies after
-the base tables exist; it never replaces the operational `loan` table.
+## Требования
+
+- JDK 21 или более новая совместимая версия;
+- Node.js 20+ и npm 10+;
+- PostgreSQL 16+ либо Docker Desktop с Docker Compose;
+- клиент `psql` для первоначального развёртывания базы данных.
+
+Адреса при локальном запуске:
+
+- фронтенд — `http://localhost:5173`;
+- backend — `http://localhost:8080`;
+- PostgreSQL из Compose — `localhost:5433`.
+
+## Быстрый запуск
+
+### 1. Подготовить переменные окружения
+
+В корне репозитория создай локальный файл `.env`:
 
 ```bash
-psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop -f database/schema.sql
-psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop -f database/employee_positions_migration.sql
-psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop -f database/jsonb_schema.sql
-psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop -f database/views.sql
-psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop -f database/modified_view.sql
-psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop -f database/functions.sql
-psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop -f database/triggers.sql
-psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop -f database/indexes.sql
-psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop -f database/partitioning.sql
-psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop -f database/partition_lab_refresh_migration.sql
-psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop -f database/data_architecture_migration.sql
+cp .env.example .env
 ```
 
-Create the five application roles without writing passwords to a source file.
-Define the variables first, then pass them to `psql`:
+Открой `.env` и замени все значения `change-me` на пароли созданных ролей
+PostgreSQL. Этот файл содержит секреты и не должен попадать в Git.
+
+### 2. Запустить PostgreSQL
 
 ```bash
-export PAWNHOP_DB_ASSESSOR_CASHIER_PASSWORD='choose-a-strong-password'
-export PAWNHOP_DB_PAWNSHOP_MANAGER_PASSWORD='choose-a-strong-password'
-export PAWNHOP_DB_OWNER_PASSWORD='choose-a-strong-password'
-export PAWNHOP_DB_CITY_ANALYST_PASSWORD='choose-a-strong-password'
-export PAWNHOP_DB_REGISTRAR_PASSWORD='choose-a-strong-password'
+set -a
+source .env
+set +a
+
+docker compose --env-file .env -f database/docker-compose.yml up -d
+```
+
+Compose создаёт БД `pawnwhop`, пользователя `pawnwhop_user` и публикует её на
+порту `5433`.
+
+### 3. Создать объекты базы данных
+
+Команды ниже предназначены для новой пустой базы. Их нужно выполнять из корня
+репозитория после запуска контейнера:
+
+```bash
+set -a
+source .env
+set +a
+export PGPASSWORD="$PAWNHOP_POSTGRES_SUPERUSER_PASSWORD"
+
+for script in \
+  schema.sql \
+  employee_positions_migration.sql \
+  jsonb_schema.sql \
+  views.sql \
+  modified_view.sql \
+  functions.sql \
+  triggers.sql \
+  indexes.sql \
+  partitioning.sql \
+  partition_lab_refresh_migration.sql \
+  data_architecture_migration.sql; do
+  psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop \
+    -v ON_ERROR_STOP=1 -f "database/$script"
+done
 
 psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop \
+  -v ON_ERROR_STOP=1 \
   -v pawnwhop_assessor_cashier_password="$PAWNHOP_DB_ASSESSOR_CASHIER_PASSWORD" \
   -v pawnwhop_pawnshop_manager_password="$PAWNHOP_DB_PAWNSHOP_MANAGER_PASSWORD" \
   -v pawnwhop_owner_password="$PAWNHOP_DB_OWNER_PASSWORD" \
@@ -65,104 +125,49 @@ psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop \
   -v pawnwhop_registrar_password="$PAWNHOP_DB_REGISTRAR_PASSWORD" \
   -f database/roles.sql
 
-# Required for per-organization access of cashier, manager and owner.
-psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop -f database/role_scope_migration.sql
-# Enables the registrar screen that assigns role portfolios.
-psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop -f database/access_scope_ui_migration.sql
-# Enables direct assignment of one or several pawnshops to the owner role.
-psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop -f database/owner_pawnshop_scope_migration.sql
-# Makes the editable client view obey the caller's RLS scope.
-psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop -f database/client_corrections_migration.sql
+for script in \
+  role_scope_migration.sql \
+  access_scope_ui_migration.sql \
+  owner_pawnshop_scope_migration.sql \
+  client_corrections_migration.sql; do
+  psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop \
+    -v ON_ERROR_STOP=1 -f "database/$script"
+done
 ```
 
-`role_scope_migration.sql` intentionally does not assign a random organization
-to a role. Select real test records, then let the registrar assign one or more
-real pawnshops to each role:
+Для уже существующей базы предыдущей версии сначала выполни
+`database/domain_roles_migration.sql`, затем повторно примени актуальные
+`views.sql`, `functions.sql`, `roles.sql` и миграции рабочих областей из блока
+выше. Скрипты созданы так, чтобы их можно было выполнять повторно.
 
-```sql
--- Run in psql as pawnwhop_user after inspecting the result.
-SELECT pawnshop_id, name FROM pawnshop ORDER BY pawnshop_id;
-
-INSERT INTO app_user_pawnshop_scope (database_username, pawnshop_id)
-VALUES ('pawnwhop_owner', 1) -- replace 1 with a selected pawnshop
-ON CONFLICT DO NOTHING;
-```
-
-After the first start, log in as **Регистратор городского реестра** and open
-**«Рабочие области»**. There, assign one or several real pawnshops to the
-assessor-cashier, pawnshop-manager and/or owner. The registrar can manage role
-portfolios, but never passwords or PostgreSQL role membership.
-The exact SQL fallback and verification queries are in
-`database/role_scope_seed.sql`. The city analyst and registrar are citywide by
-subject definition, so they require no assignment.
-
-### Changing a role's working area
-
-Assignments are managed by the **registrar**, not by an operational account in
-the web UI: an employee cannot grant themselves access to another organization.
-The manager and cashier can choose only from the pawnshops assigned to their
-respective accounts; a single assignment is displayed as the current workplace.
-The following SQL is only an administrator fallback for recovery or initial
-diagnostics:
-
-```sql
--- Add one more organization to the manager's allowed list.
-INSERT INTO app_user_pawnshop_scope (database_username, pawnshop_id)
-VALUES ('pawnwhop_pawnshop_manager', 2)
-ON CONFLICT DO NOTHING;
-
--- Move the cashier to another workplace. Do not use this for the manager when
--- the manager should retain access to more than one organization.
-DELETE FROM app_user_pawnshop_scope
-WHERE database_username = 'pawnwhop_assessor_cashier';
-
-INSERT INTO app_user_pawnshop_scope (database_username, pawnshop_id)
-VALUES ('pawnwhop_assessor_cashier', 2);
-
--- Assign an additional owner portfolio when it is really required.
-INSERT INTO app_user_owner_scope (database_username, owner_id)
-VALUES ('pawnwhop_owner', 2)
-ON CONFLICT DO NOTHING;
-```
-
-For an existing installation, run `database/employee_positions_migration.sql`
-and then `database/domain_roles_migration.sql` before re-running the updated
-`views.sql`, `functions.sql`, `roles.sql`, `role_scope_migration.sql`,
-`access_scope_ui_migration.sql`, `owner_pawnshop_scope_migration.sql` and
-`client_corrections_migration.sql`. The
-second migration safely replaces changed report signatures and adds the
-client-loan index.
-
-If this installation previously used the old manager partition-diagnostics
-screen, run `database/partition_lab_cleanup_migration.sql` once as well. It
-only removes obsolete permissions from laboratory copies; it never changes
-`loan`.
-
-## Backend
-
-Copy `.env.example` into an untracked local file or export the variables in
-your shell. The Spring application reads the following variables directly:
+После заполнения оперативной таблицы `loan` можно обновить лабораторные копии
+для демонстрации партиционирования:
 
 ```bash
-export PAWNHOP_DB_URL='jdbc:postgresql://localhost:5433/pawnwhop'
-export PAWNHOP_DB_ASSESSOR_CASHIER_USERNAME='pawnwhop_assessor_cashier'
-export PAWNHOP_DB_PAWNSHOP_MANAGER_USERNAME='pawnwhop_pawnshop_manager'
-export PAWNHOP_DB_OWNER_USERNAME='pawnwhop_owner'
-export PAWNHOP_DB_CITY_ANALYST_USERNAME='pawnwhop_city_analyst'
-export PAWNHOP_DB_REGISTRAR_USERNAME='pawnwhop_registrar'
-# Set the five password variables from the database step.
-export PAWNHOP_JWT_SECRET="$(openssl rand -base64 48)"
+psql -h localhost -p 5433 -U pawnwhop_user -d pawnwhop \
+  -c "SELECT public.refresh_partition_lab_data();"
+```
 
+### 4. Запустить backend
+
+```bash
 cd backend
+
+set -a
+source ../.env
+set +a
+
 ./mvnw spring-boot:run
 ```
 
-The server starts on port `8080`. It authenticates a PostgreSQL login and
-returns a JWT. The client then sends that value as `Authorization: Bearer ...`.
+IntelliJ IDEA не загружает `.env` в конфигурацию Spring Boot автоматически.
+Для запуска кнопкой Run добавь переменные из корневого `.env` в поле
+**Environment variables** конфигурации `BackendApplication` либо используй
+плагин EnvFile.
 
-## Frontend
+### 5. Запустить frontend
 
-In a second terminal:
+В отдельном терминале:
 
 ```bash
 cd frontend
@@ -171,76 +176,46 @@ npm ci
 npm run dev
 ```
 
-`VITE_API_BASE_URL=/api` is the recommended local setting: Vite proxies it to
-`http://localhost:8080`. For a separately hosted backend, set the complete API
-base URL, for example `http://localhost:8080/api`.
+Стандартная настройка `VITE_API_BASE_URL=/api` использует Vite proxy и
+направляет запросы на `http://localhost:8080`.
 
-Production validation:
+## Первое назначение рабочих областей
+
+Роли кассира, управляющего и владельца не получают случайный ломбард
+автоматически. После создания данных войди под ролью **Регистратор городского
+реестра**, открой страницу **«Рабочие области»** и назначь один или несколько
+ломбардов нужной учётной записи. Это необходимо для корректной работы RLS и
+списков выбора в формах.
+
+Аналитик городского реестра и регистратор работают со всем городским реестром,
+поэтому отдельное назначение им не требуется.
+
+## Проверка сборки
 
 ```bash
+cd backend
+./mvnw -B -DskipTests package
+
+cd ../frontend
 npm run build
 ```
 
-## Roles and access
+Workflow **Pawnhop CI** выполняет эти же проверки для каждого pull request в
+`main` и после каждого push в `main`.
 
-- `ASSESSOR_CASHIER` — **Оценщик-кассир**: creates and edits clients, loans
-  and pledged items in the assigned pawnshop; has operational reports.
-- `PAWNSHOP_MANAGER` — **Управляющий ломбардом**: the cashier's operational
-  access plus employee and position management and manager reports.
-- `OWNER` — **Владелец**: reads organizations and own-portfolio report types;
-  cannot change data or access the client registry.
-- `CITY_ANALYST` — **Аналитик городского реестра**: read-only city reporting,
-  including comparative, aggregate, and the approved report about clients who
-  have never taken a loan. The client registry itself remains unavailable.
-- `REGISTRAR` — **Регистратор городского реестра**: creates and edits
-  pawnshops and owners and has no loan/client reports.
+## Документация
 
-The client registry contains a separate **«Корректировка данных»** work area
-for the cashier and manager. It uses the current role's RLS-filtered client
-scope; the technical PostgreSQL view and trigger behind it are not exposed in
-the user interface.
+- [Права ролей и распределение отчётов](docs/ROLE_ACCESS.md)
+- [Соответствие REST API и экранов](docs/INTEGRATION_MAP.md)
+- [Лабораторное партиционирование](docs/PARTITIONING.md)
+- [Описание реализованных возможностей](docs/IMPLEMENTATION_REPORT.md)
+- [История изменений](CHANGELOG.md)
 
-## Browser notifications
+## Важные замечания
 
-Pawnhop shows concise in-product notifications after saves, generated report
-selections and XLSX export. A signed-in user may also click **«Включить
-уведомления»** in the sidebar profile to grant the browser permission. After
-that, the same completed actions generate native browser notifications. This is
-an opt-in client notification channel; it does not request permission
-automatically and it remains usable when the browser notification setting is
-unavailable or blocked.
-
-The server enforces these constraints in `SecurityConfig` and PostgreSQL roles
-and RLS policies. The frontend mirrors the policy only as a usability layer.
-
-`database/role_scope_migration.sql` adds an explicit mapping from a PostgreSQL
-account to its permitted `pawnshop_id` values. PostgreSQL RLS applies it to
-organizations, operational loans, pledged items, clients and employees. The
-registrar manages cashier, manager and owner portfolios in the UI; each role
-sees only a server-filtered set of assigned organizations.
-The exact matrix and report allocation are in `docs/ROLE_ACCESS.md`.
-
-Partitioning is a technical laboratory implementation, not a business screen
-or role permission. `database/partitioning.sql` creates independent `RANGE`,
-`LIST` and baseline copies; `SELECT public.refresh_partition_lab_data()`
-refreshes them from `loan` before a demonstration. Details and the `EXPLAIN`
-scenarios are in `docs/PARTITIONING.md`.
-
-For the course demonstration, the **Аналитик городского реестра** also has a
-read-only **«Архитектура данных»** page. It shows only aggregate freshness and
-row counts from the laboratory copies; it does not expose loan rows, physical
-partition names or a refresh action. The update still runs only under the
-database owner.
-
-There is no `/api/users` endpoint in the supplied backend. PostgreSQL accounts
-and group-role membership are therefore administered through `database/roles.sql`
-or PostgreSQL administration tools; the frontend does not claim to manage data
-that the server cannot manage.
-
-## Project documentation
-
-- `docs/INTEGRATION_MAP.md` — API and UI correspondence
-- `docs/ROLE_ACCESS.md` — subject roles, API boundaries and report allocation
-- `docs/IMPLEMENTATION_REPORT.md` — implemented scope, verification and limits
-- `docs/PARTITIONING.md` — laboratory partitioning setup and refresh procedure
-- `CHANGELOG.md` — change history
+- `.env`, `node_modules`, `target`, `.idea` и `.DS_Store` не должны быть
+  закоммичены;
+- техническое представление `vw_client_edit` не показывается пользователю:
+  интерфейс называет операцию «Корректировка данных»;
+- партиционированные таблицы — независимые лабораторные копии. Оперативной
+  таблицей приложения остаётся `loan`.
